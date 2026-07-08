@@ -6,6 +6,7 @@ import { formatModel, formatRelative, formatTokens } from "../format";
 interface Props {
   session: Session;
   isFavorite: boolean;
+  status?: "running" | "waiting";
   onToggleFavorite: (s: Session) => void;
   onRename: (s: Session, title: string) => Promise<void>;
   onResume: (s: Session) => void;
@@ -16,6 +17,7 @@ interface Props {
 export function SessionCard({
   session,
   isFavorite,
+  status,
   onToggleFavorite,
   onRename,
   onResume,
@@ -89,6 +91,14 @@ export function SessionCard({
         )}
 
         <div className="card-meta-right">
+          {status && (
+            <span
+              className={`badge status-badge status-${status}`}
+              title={status === "waiting" ? "Waiting for your input" : "Running"}
+            >
+              {status === "waiting" ? "🟠 Waiting" : "🟢 Running"}
+            </span>
+          )}
           <span className="badge">{formatModel(session.model)}</span>
           <span className="badge tokens">
             {formatTokens(session.totalTokens)} tok

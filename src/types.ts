@@ -17,3 +17,12 @@ export interface Session {
 
 export type SortKey = "lastActive" | "created";
 export type SortDir = "desc" | "asc";
+
+/** Live status of a session, mirrors the Rust `SessionStatus` struct. */
+export interface SessionStatus {
+  sessionId: string;
+  status: "running" | "waiting";
+  cwd: string | null;
+  transcriptPath: string | null;
+  updatedAt: number;
+}

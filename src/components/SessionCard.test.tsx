@@ -4,7 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { SessionCard } from "./SessionCard";
 import { makeSession } from "../test/factory";
 
-function setup(sessionOverrides = {}) {
+function setup(
+  sessionOverrides = {},
+  status?: "running" | "waiting",
+) {
   const handlers = {
     onToggleFavorite: vi.fn(),
     onRename: vi.fn().mockResolvedValue(undefined),
@@ -17,6 +20,7 @@ function setup(sessionOverrides = {}) {
     <SessionCard
       session={session}
       isFavorite={false}
+      status={status}
       onToggleFavorite={handlers.onToggleFavorite}
       onRename={handlers.onRename}
       onResume={handlers.onResume}
@@ -135,5 +139,23 @@ describe("SessionCard", () => {
     expect(onRename).not.toHaveBeenCalled();
     // Back to display mode showing the original name.
     expect(screen.getByText("Keep me")).toBeInTheDocument();
+  });
+
+  it("renders no status badge when status is undefined", () => {
+    setup();
+    expect(screen.queryByTitle("Running")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Waiting for your input")).not.toBeInTheDocument();
+  });
+
+  it("renders a running badge when status is 'running'", () => {
+    setup({}, "running");
+    expect(screen.getByTitle("Running")).toBeInTheDocument();
+    expect(screen.getByText("🟢 Running")).toBeInTheDocument();
+  });
+
+  it("renders a waiting badge when status is 'waiting'", () => {
+    setup({}, "waiting");
+    expect(screen.getByTitle("Waiting for your input")).toBeInTheDocument();
+    expect(screen.getByText("🟠 Waiting")).toBeInTheDocument();
   });
 });

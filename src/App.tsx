@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   copyResumeCommand,
   getFavoriteProjects,
   getFavorites,
+  hooksInstalled,
+  installStatusHooks,
   listSessions,
   openInFinder,
   openInVscode,
+  readSessionStatuses,
   renameSession,
   setFavorite,
   setFavoriteProject,
+  uninstallStatusHooks,
 } from "./api";
-import type { Session, SortKey, SortDir } from "./types";
+import type { Session, SessionStatus, SortKey, SortDir } from "./types";
 import { filterSortSessions, sortProjects } from "./filter";
 import { clampSidebarWidth, loadSidebarWidth, saveSidebarWidth } from "./layout";
 import iconUrl from "./assets/icon.png";
@@ -36,6 +41,12 @@ export default function App() {
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
   sidebarWidthRef.current = sidebarWidth;
+
+  const [statuses, setStatuses] = useState<Map<string, SessionStatus["status"]>>(
+    new Map(),
+  );
+  const [hooksEnabled, setHooksEnabled] = useState<boolean | null>(null);
+  const [hooksBusy, setHooksBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,6 +75,75 @@ export default function App() {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2200);
   }, []);
+
+  const refreshStatuses = useCallback(async () => {
+    try {
+      const list = await readSessionStatuses();
+      setStatuses(new Map(list.map((s) => [s.sessionId, s.status])));
+    } catch {
+      // Live tracking is best-effort; a transient read failure just skips a tick.
+    }
+  }, []);
+
+  useEffect(() => {
+    hooksInstalled()
+      .then(setHooksEnabled)
+      .catch(() => setHooksEnabled(false));
+  }, []);
+
+  useEffect(() => {
+    if (!hooksEnabled) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    refreshStatuses();
+    listen("session-status-changed", () => {
+      refreshStatuses();
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Best-effort: if event registration fails, statuses just won't
+        // live-refresh until the next mount/toggle.
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [hooksEnabled, refreshStatuses]);
+
+  const onEnableTracking = useCallback(async () => {
+    setHooksBusy(true);
+    try {
+      await installStatusHooks();
+      setHooksEnabled(true);
+      showToast("Live session tracking enabled");
+    } catch (e) {
+      showToast(`Could not enable live tracking: ${e}`);
+    } finally {
+      setHooksBusy(false);
+    }
+  }, [showToast]);
+
+  const onDisableTracking = useCallback(async () => {
+    setHooksBusy(true);
+    try {
+      await uninstallStatusHooks();
+      setHooksEnabled(false);
+      setStatuses(new Map());
+      showToast("Live session tracking disabled");
+    } catch (e) {
+      showToast(`Could not disable live tracking: ${e}`);
+    } finally {
+      setHooksBusy(false);
+    }
+  }, [showToast]);
 
   // Drag the divider to resize the sidebar; persist the final width.
   const onResizeStart = useCallback((e: React.MouseEvent) => {
@@ -244,6 +324,27 @@ export default function App() {
         </button>
       </header>
 
+      {hooksEnabled === false && (
+        <div className="tracking-banner">
+          <span>
+            Enable live session tracking to see running/waiting sessions in the
+            menu bar. This adds Claude Code hooks to{" "}
+            <code>~/.claude/settings.json</code> (additive, reversible).
+          </span>
+          <button onClick={onEnableTracking} disabled={hooksBusy}>
+            Enable live session tracking
+          </button>
+        </div>
+      )}
+      {hooksEnabled === true && (
+        <div className="tracking-banner tracking-banner-enabled">
+          <span>Live session tracking is on.</span>
+          <button onClick={onDisableTracking} disabled={hooksBusy}>
+            Disable
+          </button>
+        </div>
+      )}
+
       <div className="body">
         <Sidebar
           projects={projects}
@@ -279,6 +380,7 @@ export default function App() {
                 key={s.id}
                 session={s}
                 isFavorite={favorites.has(s.id)}
+                status={statuses.get(s.id)}
                 onToggleFavorite={onToggleFavorite}
                 onRename={onRename}
                 onResume={onResume}
