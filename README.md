@@ -23,6 +23,7 @@ and gives you a fast UI on top of them:
 - **One entry per project** — sessions run in Claude worktrees, in a repo folder named `app`, or in
   any folder inside such a project are grouped under it; the card shows the worktree name.
 - **Merge moved or renamed folders** with a small [alias file](#merging-moved-or-renamed-projects).
+- **Named sessions** — a session started with `claude --name` shows that name until it has a title.
 - **Search** across session name, first message, and last message.
 - **Sort** by last active or created date.
 - **Rename** a session inline (writes an `ai-title` entry to the JSONL, exactly like

@@ -26,7 +26,7 @@ struct Session {
     project_label: String,
     /// Name of the Claude worktree the session ran in, if any.
     worktree: Option<String>,
-    /// Last-seen `ai-title`, if any.
+    /// Last-seen `ai-title`, else the name the session was started with, if any.
     name: Option<String>,
     /// Working directory from user messages.
     cwd: Option<String>,
@@ -87,7 +87,8 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
 
     let id = path.file_stem()?.to_string_lossy().to_string();
 
-    let mut name: Option<String> = None;
+    let mut title: Option<String> = None;
+    let mut session_name: Option<String> = None;
     let mut cwd: Option<String> = None;
     let mut created: Option<String> = None;
     let mut last_active: Option<String> = None;
@@ -121,7 +122,15 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
         match entry_type {
             "ai-title" => {
                 if let Some(t) = obj.get("aiTitle").and_then(|v| v.as_str()) {
-                    name = Some(t.to_string());
+                    title = Some(t.to_string());
+                }
+            }
+            // The name from `claude --name`, also shown by `claude agents`.
+            "agent-name" => {
+                if let Some(n) = obj.get("agentName").and_then(|v| v.as_str()) {
+                    if !n.trim().is_empty() {
+                        session_name = Some(n.to_string());
+                    }
                 }
             }
             "last-prompt" => {
@@ -195,7 +204,7 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
         project_key: project_dir.to_string(),
         project_label,
         worktree: None,
-        name,
+        name: title.or(session_name),
         cwd,
         created,
         last_active,
@@ -514,6 +523,36 @@ mod tests {
         ]);
         assert_eq!(s.name.as_deref(), Some("second title"));
         assert_eq!(s.last_message.as_deref(), Some("final prompt"));
+    }
+
+    #[test]
+    fn parse_session_uses_session_name_when_there_is_no_title() {
+        let s = parse_lines(&[
+            r#"{"type":"agent-name","agentName":"shop-01-builder","sessionId":"sid-123"}"#,
+            r#"{"type":"user","message":{"content":"hi"}}"#,
+            r#"{"type":"agent-name","agentName":"shop-02-builder","sessionId":"sid-123"}"#,
+        ]);
+        // Claude Code repeats the line, so the last one is the current name.
+        assert_eq!(s.name.as_deref(), Some("shop-02-builder"));
+    }
+
+    #[test]
+    fn parse_session_title_wins_over_session_name_in_any_order() {
+        let title = r#"{"type":"ai-title","aiTitle":"Fix checkout","sessionId":"sid-123"}"#;
+        let name = r#"{"type":"agent-name","agentName":"shop-01-builder","sessionId":"sid-123"}"#;
+        for lines in [[title, name], [name, title]] {
+            assert_eq!(parse_lines(&lines).name.as_deref(), Some("Fix checkout"));
+        }
+    }
+
+    #[test]
+    fn parse_session_without_title_or_usable_session_name_has_no_name() {
+        let s = parse_lines(&[
+            r#"{"type":"user","message":{"content":"hi"}}"#,
+            r#"{"type":"agent-name","agentName":"  ","sessionId":"sid-123"}"#,
+            r#"{"type":"agent-name","sessionId":"sid-123"}"#,
+        ]);
+        assert_eq!(s.name, None);
     }
 
     #[test]

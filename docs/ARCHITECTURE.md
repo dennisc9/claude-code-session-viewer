@@ -50,7 +50,7 @@ The parser (`parse_session` in `src-tauri/src/lib.rs`) walks the lines once and 
 | `Session` field  | Source line / rule                                                                 |
 | ---------------- | ---------------------------------------------------------------------------------- |
 | `id`             | The filename UUID (file stem).                                                     |
-| `name`           | `{"type":"ai-title","aiTitle":"…"}` — **last** occurrence wins.                    |
+| `name`           | `{"type":"ai-title","aiTitle":"…"}` — **last** occurrence wins. Without one, `{"type":"agent-name","agentName":"…"}` (the name from `claude --name`), last non-blank one. |
 | `cwd`            | `cwd` on the **first** `{"type":"user"}` message that has one.                     |
 | `created`        | `timestamp` on the first user message that has text.                               |
 | `lastActive`     | `timestamp` on the **last** line that carries one (any type).                      |
