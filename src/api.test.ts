@@ -1,3 +1,4 @@
+import "../scripts/home-guard.js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Mock the Tauri IPC + clipboard plugin so api.ts can be tested without the

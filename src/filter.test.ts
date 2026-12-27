@@ -1,3 +1,4 @@
+import "../scripts/home-guard.js";
 import { describe, it, expect } from "vitest";
 import {
   favoriteProjectKeys,
