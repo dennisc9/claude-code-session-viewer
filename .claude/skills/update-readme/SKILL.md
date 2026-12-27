@@ -64,7 +64,9 @@ window.__TAURI_INTERNALS__ = {
           id: 'a1b2c3d4-0001-0001-0001-000000000001',
           filePath: '/Users/demo/.claude/projects/-Users-demo-Documents-acme-web/a1b2c3d4.jsonl',
           projectDir: '-Users-demo-Documents-acme-web',
+          projectKey: '/Users/demo/Documents/acme-web',
           projectLabel: 'acme-web',
+          worktree: null,
           name: 'Add authentication flow',
           cwd: '/Users/demo/Documents/acme-web',
           created: '2026-06-10T09:00:00Z',
@@ -79,7 +81,9 @@ window.__TAURI_INTERNALS__ = {
           id: 'b2c3d4e5-0002-0002-0002-000000000002',
           filePath: '/Users/demo/.claude/projects/-Users-demo-Documents-acme-api/b2c3d4e5.jsonl',
           projectDir: '-Users-demo-Documents-acme-api',
+          projectKey: '/Users/demo/Documents/acme-api',
           projectLabel: 'acme-api',
+          worktree: null,
           name: 'Refactor database connection pool',
           cwd: '/Users/demo/Documents/acme-api',
           created: '2026-06-12T14:00:00Z',
@@ -94,7 +98,9 @@ window.__TAURI_INTERNALS__ = {
           id: 'c3d4e5f6-0003-0003-0003-000000000003',
           filePath: '/Users/demo/.claude/projects/-Users-demo-dotfiles/c3d4e5f6.jsonl',
           projectDir: '-Users-demo-dotfiles',
+          projectKey: '/Users/demo/dotfiles',
           projectLabel: 'dotfiles',
+          worktree: null,
           name: 'Set up Zsh aliases and prompt',
           cwd: '/Users/demo/dotfiles',
           created: '2026-06-08T10:00:00Z',
@@ -109,7 +115,9 @@ window.__TAURI_INTERNALS__ = {
           id: 'd4e5f6a7-0004-0004-0004-000000000004',
           filePath: '/Users/demo/.claude/projects/-Users-demo-Documents-notes-app/d4e5f6a7.jsonl',
           projectDir: '-Users-demo-Documents-notes-app',
+          projectKey: '/Users/demo/Documents/notes-app',
           projectLabel: 'notes-app',
+          worktree: null,
           name: 'Add markdown export',
           cwd: '/Users/demo/Documents/notes-app',
           created: '2026-06-05T11:00:00Z',
@@ -124,7 +132,9 @@ window.__TAURI_INTERNALS__ = {
           id: 'e5f6a7b8-0005-0005-0005-000000000005',
           filePath: '/Users/demo/.claude/projects/-Users-demo-Documents-personal-site/e5f6a7b8.jsonl',
           projectDir: '-Users-demo-Documents-personal-site',
+          projectKey: '/Users/demo/Documents/personal-site',
           projectLabel: 'personal-site',
+          worktree: null,
           name: 'Migrate to Astro',
           cwd: '/Users/demo/Documents/personal-site',
           created: '2026-06-01T08:00:00Z',
@@ -137,6 +147,7 @@ window.__TAURI_INTERNALS__ = {
         }
       ];
     }
+    if (cmd === 'check_project_aliases') return null;
     if (cmd === 'get_favorites') return [];
     if (cmd === 'get_favorite_projects') return [];
     if (cmd === 'set_favorite') return [];

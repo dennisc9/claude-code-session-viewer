@@ -98,6 +98,14 @@ export function SessionCard({
 
       <div className="card-sub">
         <span className="project-label">{session.projectLabel}</span>
+        {session.worktree && (
+          <>
+            <span className="dot">•</span>
+            <span className="worktree" title={session.cwd ?? undefined}>
+              worktree {session.worktree}
+            </span>
+          </>
+        )}
         <span className="dot">•</span>
         <span>{formatRelative(session.lastActive)}</span>
         {session.messageCount != null && (

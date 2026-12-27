@@ -42,6 +42,17 @@ describe("SessionCard", () => {
     expect(screen.getByText("Untitled session")).toBeInTheDocument();
   });
 
+  it("shows the worktree next to the project only when there is one", () => {
+    setup({ projectLabel: "shop", worktree: "shop-01-qa" });
+    expect(screen.getByText("shop")).toBeInTheDocument();
+    expect(screen.getByText("worktree shop-01-qa")).toBeInTheDocument();
+  });
+
+  it("shows no worktree text for a session run in the repo itself", () => {
+    setup({ worktree: null });
+    expect(screen.queryByText(/^worktree/)).not.toBeInTheDocument();
+  });
+
   it("shows first and last message snippets", () => {
     setup({ firstMessage: "the very first", lastMessage: "the very last" });
     expect(screen.getByText("the very first")).toBeInTheDocument();

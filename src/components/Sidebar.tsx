@@ -1,6 +1,7 @@
 import { Star } from "lucide-react";
 
 export interface ProjectGroup {
+  /** The `projectKey` its sessions share. */
   dir: string;
   label: string;
   count: number;
@@ -17,7 +18,7 @@ interface Props {
   favoritesCount: number;
   filter: Filter;
   onSelect: (f: Filter) => void;
-  /** Dirs of favorited projects, pinned to the top of the project list. */
+  /** Keys of favorited projects, pinned to the top of the project list. */
   favoriteProjects: Set<string>;
   onToggleFavoriteProject: (dir: string) => void;
   /** Current sidebar width in px (user-resizable). */
@@ -83,7 +84,7 @@ export function Sidebar({
                     : ""
                 }`}
                 onClick={() => onSelect({ type: "project", dir: p.dir })}
-                title={p.label}
+                title={p.dir}
               >
                 <span className="nav-label">{p.label}</span>
                 <span className="nav-count">{p.count}</span>

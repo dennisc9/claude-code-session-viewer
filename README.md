@@ -20,6 +20,9 @@ and gives you a fast UI on top of them:
 
 - **Browse every session** grouped by project, with model, token count, message count, and
   the first/last message of each conversation.
+- **One entry per project** — sessions run in Claude worktrees, in a repo folder named `app`, or in
+  any folder inside such a project are grouped under it; the card shows the worktree name.
+- **Merge moved or renamed folders** with a small [alias file](#merging-moved-or-renamed-projects).
 - **Search** across session name, first message, and last message.
 - **Sort** by last active or created date.
 - **Rename** a session inline (writes an `ai-title` entry to the JSONL, exactly like
@@ -102,6 +105,25 @@ The bundled `.app` and installer land in `src-tauri/target/release/bundle/`. Dou
 
 For the data flow, the exact JSONL session-file contract, and the IPC command surface, see
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Merging moved or renamed projects
+
+Sessions keep the path they ran in, so a project you moved or renamed shows up twice. To merge
+the two, create `project_aliases.json` in the app's data directory
+(`~/Library/Application Support/<identifier>/`, with the `identifier` from
+[`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json)) and map old folders to current ones:
+
+```json
+{
+  "~/Documents/old-shop": "~/Projects/Shop",
+  "/Users/me/Documents/Work": "/Users/me/Work"
+}
+```
+
+- Paths are absolute or start with `~/`. An alias also covers every folder inside the old one.
+- If several aliases match, the longest wins. Aliases are not chained: point each one at the
+  current path.
+- Press the reload button to apply changes. If the file is broken, the app says so and uses no aliases.
 
 ## A note on your data
 

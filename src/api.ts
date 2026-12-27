@@ -6,6 +6,11 @@ export function listSessions(): Promise<Session[]> {
   return invoke<Session[]>("list_sessions");
 }
 
+/** Rejects with a readable message when the project alias file is broken. */
+export function checkProjectAliases(): Promise<void> {
+  return invoke("check_project_aliases");
+}
+
 export function renameSession(
   filePath: string,
   sessionId: string,
@@ -38,10 +43,10 @@ export function getFavoriteProjects(): Promise<string[]> {
 }
 
 export function setFavoriteProject(
-  projectDir: string,
+  projectIds: string[],
   favorite: boolean,
 ): Promise<string[]> {
-  return invoke<string[]>("set_favorite_project", { projectDir, favorite });
+  return invoke<string[]>("set_favorite_project", { projectIds, favorite });
 }
 
 export function copyResumeCommand(sessionId: string): Promise<void> {
