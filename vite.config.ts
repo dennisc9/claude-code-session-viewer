@@ -16,7 +16,7 @@ export default defineConfig(async () => ({
     setupFiles: ["./src/test/setup.ts"],
     css: false,
     // Node 25+ has its own localStorage global, which hides jsdom's in tests.
-    poolOptions: { forks: { execArgv: ["--no-experimental-webstorage"] } },
+    execArgv: ["--no-experimental-webstorage"],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
