@@ -3,6 +3,7 @@ import {
   favoriteProjectKeys,
   filterSortSessions,
   groupProjects,
+  projectFavoriteChange,
   projectFavoriteIds,
   sortProjects,
   type FilterOptions,
@@ -189,5 +190,57 @@ describe("project groups", () => {
       "-me-shop-app",
       "-me-shop-app--claude-worktrees-qa",
     ]);
+  });
+});
+
+describe("projects that share a session folder", () => {
+  // Claude Code gives /me/a/b and /me/a-b the same session folder name.
+  const slash = { projectKey: "/me/a/b", projectDir: "-me-a-b" };
+  const dash = { projectKey: "/me/a-b", projectDir: "-me-a-b" };
+  const sessions = [
+    makeSession(slash),
+    makeSession({ ...slash, projectDir: "-me-a-b--claude-worktrees-x" }),
+    makeSession(dash),
+  ];
+
+  /** Toggle a project's star and return the starred projects. */
+  function toggle(stored: Set<string>, key: string): string[] {
+    const { add, remove } = projectFavoriteChange(
+      sessions,
+      key,
+      favoriteProjectKeys(sessions, stored),
+    );
+    add.forEach((id) => stored.add(id));
+    remove.forEach((id) => stored.delete(id));
+    return [...favoriteProjectKeys(sessions, stored)].sort();
+  }
+
+  it("stars and unstars each one on its own", () => {
+    const stored = new Set<string>();
+    expect(toggle(stored, "/me/a/b")).toEqual(["/me/a/b"]);
+    expect(toggle(stored, "/me/a-b")).toEqual(["/me/a-b", "/me/a/b"]);
+    expect(toggle(stored, "/me/a/b")).toEqual(["/me/a-b"]);
+    expect(toggle(stored, "/me/a-b")).toEqual([]);
+    expect([...stored]).toEqual([]);
+  });
+
+  it("keeps the other star when one is removed from a favorite saved before grouping", () => {
+    const stored = new Set(["-me-a-b"]);
+    expect(favoriteProjectKeys(sessions, stored).size).toBe(2);
+    expect(toggle(stored, "/me/a/b")).toEqual(["/me/a-b"]);
+    expect(toggle(stored, "/me/a-b")).toEqual([]);
+  });
+
+  it("does not star a project that started sharing the folder later", () => {
+    const stored = new Set(["/me/a/b", "-me-a-b"]);
+    expect(favoriteProjectKeys(sessions, stored)).toEqual(new Set(["/me/a/b"]));
+    expect(toggle(stored, "/me/a/b")).toEqual([]);
+  });
+
+  it("does not pass the star on when the starred project's sessions are deleted", () => {
+    const stored = new Set<string>();
+    toggle(stored, "/me/a/b");
+    const left = sessions.filter((s) => s.projectKey === "/me/a-b");
+    expect(favoriteProjectKeys(left, stored)).toEqual(new Set());
   });
 });

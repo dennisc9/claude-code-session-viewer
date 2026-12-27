@@ -74,7 +74,7 @@ the scan never aborts on one bad file or line.
 ### Project grouping
 
 `assign_projects` in `src-tauri/src/projects.rs` sets `projectKey` once all sessions are parsed.
-The rules use path text only, because old folders may no longer exist. In order:
+The rules use path text, plus a disk check for folders named `app`. In order:
 
 1. **Aliases** from `project_aliases.json` in the app-data dir: a JSON object of old path to
    current path, absolute or starting with `~/`. An alias covers the folder and everything in it;
@@ -82,18 +82,27 @@ The rules use path text only, because old folders may no longer exist. In order:
    A broken one (bad JSON, a non-string value, a relative path) means no aliases at all, and
    `check_project_aliases` returns the reason, which the UI shows.
 2. **Worktrees:** `<repo>/.claude/worktrees/<name>/…` becomes `<repo>`.
-3. **`app` repos:** `<project>/app` becomes `<project>`, except directly in the home folder.
+3. **`app` repos:** `<project>/app` becomes `<project>` if `app` contains `.git`, or no longer
+   exists and so can't be checked. An existing `app` that is not a repo (`site/src/app`) is an
+   ordinary folder, and so is a missing one inside an `app` repo.
+4. **Folders inside a project:** rules 2 and 3 make `<repo>` or `<project>` a project root, and every
+   session in a folder under a root (`<project>/app/src`, `<project>/reports`) belongs to it. The
+   innermost root wins. The home folder and the folders above it are never roots.
 
-What is left is the key, so projects that share only a folder name stay separate. Other subfolders
-of a repo are separate projects.
+What is left is the key, so projects that share only a folder name stay separate. A session folder
+alone doesn't make a root: if no worktree or `app` rule applies, a folder and its subfolder are
+separate projects.
 
 The path used is the session's `cwd` if it matches its `projectDir`, otherwise the path of the other
 sessions in that `projectDir`. A `projectDir` with no `cwd` at all uses its own name as the key, or
-its repo's key if it is a worktree of a known repo.
+its repo's key if it is a worktree of a known repo. If repos of different projects encode to that
+name (`/a/b` and `/a-b`), it is not guessed and keeps its own name.
 
 **Project favorites** are stored as a list of ids that can be a `projectKey` or a `projectDir`
 (the only form before grouping). A project is a favorite if any of its ids is stored; toggling adds
-or removes all of them.
+or removes all of them. Projects can share a `projectDir` (`/a/b` and `/a-b`), so a shared one is
+never added, and counts for its projects only while none of their keys is stored. Removing one
+project's star stores the key of any other project that had its star from the shared folder.
 
 ### Write contract — rename
 

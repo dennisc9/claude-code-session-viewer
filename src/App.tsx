@@ -16,7 +16,7 @@ import {
   favoriteProjectKeys,
   filterSortSessions,
   groupProjects,
-  projectFavoriteIds,
+  projectFavoriteChange,
   sortProjects,
 } from "./filter";
 import { clampSidebarWidth, loadSidebarWidth, saveSidebarWidth } from "./layout";
@@ -56,6 +56,12 @@ export default function App() {
         checkProjectAliases().then(() => null, String),
       ]);
       setSessions(s);
+      // An edited alias file can merge the selected project into another one.
+      setFilter((f) =>
+        f.type === "project" && !s.some((x) => x.projectKey === f.dir)
+          ? { type: "all" }
+          : f,
+      );
       setFavorites(new Set(favs));
       setStoredProjectFavorites(new Set(projFavs));
       setAliasError(aliasProblem);
@@ -130,13 +136,15 @@ export default function App() {
 
   const onToggleFavoriteProject = useCallback(
     async (key: string) => {
-      const willFavorite = !favoriteProjects.has(key);
+      const { add, remove } = projectFavoriteChange(sessions, key, favoriteProjects);
       try {
-        const updated = await setFavoriteProject(
-          projectFavoriteIds(sessions, key),
-          willFavorite,
-        );
-        setStoredProjectFavorites(new Set(updated));
+        // Add first, so a failure in between never loses another project's star.
+        if (add.length > 0) {
+          setStoredProjectFavorites(new Set(await setFavoriteProject(add, true)));
+        }
+        if (remove.length > 0) {
+          setStoredProjectFavorites(new Set(await setFavoriteProject(remove, false)));
+        }
       } catch (e) {
         showToast(`Failed to update project favorite: ${e}`);
       }

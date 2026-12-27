@@ -31,16 +31,50 @@ export function projectFavoriteIds(sessions: Session[], key: string): string[] {
   return [...new Set([key, ...dirs])];
 }
 
-/** The keys of the projects that the stored favorites point at. */
+/** The projects with sessions in each session folder. Usually one, but Claude
+ *  Code gives `/a/b` and `/a-b` the same folder name. */
+function projectsByFolder(sessions: Session[]): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const s of sessions) {
+    const keys = map.get(s.projectDir) ?? new Set();
+    map.set(s.projectDir, keys.add(s.projectKey));
+  }
+  return map;
+}
+
+/** The keys of the projects that the stored favorites point at. A folder shared
+ *  by several projects counts only while none of them is stored by key. */
 export function favoriteProjectKeys(
   sessions: Session[],
   stored: Set<string>,
 ): Set<string> {
-  return new Set(
-    sessions
-      .filter((s) => stored.has(s.projectKey) || stored.has(s.projectDir))
-      .map((s) => s.projectKey),
-  );
+  const keys = new Set<string>();
+  for (const [dir, projects] of projectsByFolder(sessions)) {
+    const byKey = [...projects].filter((k) => stored.has(k));
+    const favorited = byKey.length === 0 && stored.has(dir) ? projects : byKey;
+    favorited.forEach((k) => keys.add(k));
+  }
+  return keys;
+}
+
+/** The stored ids to add and remove to toggle one project's star without
+ *  changing the star of a project that shares a session folder with it. */
+export function projectFavoriteChange(
+  sessions: Session[],
+  key: string,
+  favoriteProjects: Set<string>,
+): { add: string[]; remove: string[] } {
+  const ids = projectFavoriteIds(sessions, key);
+  const byFolder = projectsByFolder(sessions);
+  const sharing = (id: string) =>
+    [...(byFolder.get(id) ?? [])].filter((k) => k !== key);
+
+  if (!favoriteProjects.has(key)) {
+    return { add: ids.filter((id) => sharing(id).length === 0), remove: [] };
+  }
+  // Another project may owe its star to a shared folder: store its key instead.
+  const others = ids.flatMap(sharing).filter((k) => favoriteProjects.has(k));
+  return { add: [...new Set(others)], remove: ids };
 }
 
 /** Order the sidebar projects: favorited ones first (each group keeping its

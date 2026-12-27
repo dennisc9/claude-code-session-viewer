@@ -1,9 +1,9 @@
-//! Decides which project a session belongs to. The rules work on path text only
-//! (old folders may be gone from disk); see "Project grouping" in
+//! Decides which project a session belongs to. The rules work on path text, plus
+//! a disk check for folders named `app`; see "Project grouping" in
 //! `docs/ARCHITECTURE.md`.
 
 use crate::Session;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -70,16 +70,48 @@ fn split_worktree(path: &str) -> (&str, Option<&str>) {
     (path, None)
 }
 
-/// The project folder for a path: aliases, then worktree -> repo, then
-/// `<project>/app` -> `<project>`. An `app` directly in the home folder stays
-/// itself, so it doesn't swallow sessions run from home.
-fn project_root(path: &str, aliases: &Aliases, home: &str) -> String {
-    let path = apply_aliases(path.trim_end_matches('/'), aliases);
-    let (repo, _) = split_worktree(&path);
-    match repo.strip_suffix("/app") {
-        Some(parent) if !parent.is_empty() && parent != home => parent.to_string(),
-        _ => repo.to_string(),
+/// Add the project roots that `path` (aliases already applied) establishes:
+/// - `X` for every `X/app` on the path that is a repo, or is gone from disk and
+///   so can't be checked;
+/// - the repo of a worktree, unless that repo is such an `app` folder.
+///
+/// Home and the folders above it are never roots: they would swallow everything.
+fn add_roots(path: &str, home: &str, roots: &mut BTreeSet<String>) {
+    let can_be_root = |p: &str| !Path::new(home).starts_with(p) && !p.is_empty();
+    let (repo, _) = split_worktree(path);
+
+    let mut outer_app = None;
+    for (i, name) in repo.match_indices("/app") {
+        let (parent, app) = (&repo[..i], &repo[..i + name.len()]);
+        let whole_name = repo[app.len()..].is_empty() || repo[app.len()..].starts_with('/');
+        // An `app` directly in an `app` repo is part of the same project.
+        if !whole_name || !can_be_root(parent) || outer_app == Some(parent) {
+            continue;
+        }
+        // Inside an `app` repo, a missing `app` is more likely a deleted source
+        // folder than a project of its own.
+        let is_repo = Path::new(app).join(".git").exists();
+        if is_repo || (outer_app.is_none() && !Path::new(app).exists()) {
+            roots.insert(parent.to_string());
+            outer_app = Some(app);
+        }
     }
+
+    if repo != path && outer_app != Some(repo) && can_be_root(repo) {
+        roots.insert(repo.to_string());
+    }
+}
+
+/// The project for a path (aliases already applied): the innermost root that
+/// contains it, else the folder itself.
+fn project_for(path: &str, roots: &BTreeSet<String>) -> String {
+    let (repo, _) = split_worktree(path);
+    Path::new(repo)
+        .ancestors()
+        .filter_map(Path::to_str)
+        .find(|p| roots.contains(*p))
+        .unwrap_or(repo)
+        .to_string()
 }
 
 /// How Claude Code names a session folder: every character of the path that is
@@ -110,11 +142,33 @@ pub fn assign_projects(sessions: &mut [Session], aliases: &Aliases, home: &str) 
             .or_insert_with(|| cwd.clone());
     }
 
+    // The path that decides a session's project; None when its folder has no cwd.
+    let deciding_path = |s: &Session| {
+        let own = s.cwd.as_ref().filter(|c| encode(c) == s.project_dir);
+        own.or_else(|| folder_paths.get(&s.project_dir)).cloned()
+    };
+    let paths: BTreeSet<String> = sessions.iter().filter_map(deciding_path).collect();
+
+    let current = |p: &str| apply_aliases(p.trim_end_matches('/'), aliases);
+    let mut roots = BTreeSet::new();
+    for p in &paths {
+        add_roots(&current(p), home, &mut roots);
+    }
+
     // Lets a worktree folder with no cwd at all find its repo by encoded name.
-    let repos: BTreeMap<String, String> = folder_paths
-        .values()
-        .map(|p| (encode(split_worktree(p).0), project_root(p, aliases, home)))
-        .collect();
+    // None when repos of different projects share the name.
+    let mut repos: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for p in &paths {
+        let key = project_for(&current(p), &roots);
+        repos
+            .entry(encode(split_worktree(p).0))
+            .and_modify(|known| {
+                if known.as_ref() != Some(&key) {
+                    *known = None;
+                }
+            })
+            .or_insert(Some(key));
+    }
 
     for s in sessions.iter_mut() {
         let folder_path = folder_paths.get(&s.project_dir);
@@ -124,15 +178,18 @@ pub fn assign_projects(sessions: &mut [Session], aliases: &Aliases, home: &str) 
             .find_map(|p| split_worktree(p).1)
             .map(str::to_string);
 
-        let own = s.cwd.as_ref().filter(|c| encode(c) == s.project_dir);
-        if let Some(path) = own.or(folder_path) {
-            s.project_key = project_root(path, aliases, home);
+        if let Some(path) = deciding_path(s) {
+            s.project_key = project_for(&current(&path), &roots);
         } else {
             let (repo, worktree) = match s.project_dir.split_once(WORKTREES_ENCODED) {
                 Some((repo, name)) => (repo, Some(name.to_string())),
                 None => (s.project_dir.as_str(), None),
             };
-            s.project_key = repos.get(repo).cloned().unwrap_or_else(|| repo.to_string());
+            s.project_key = repos
+                .get(repo)
+                .cloned()
+                .flatten()
+                .unwrap_or_else(|| repo.to_string());
             s.worktree = worktree;
         }
 
@@ -355,6 +412,206 @@ mod tests {
         assert_eq!(s[4].worktree.as_deref(), Some("a.b"));
         assert_eq!(s[1].worktree.as_deref(), Some("shop-qa"));
         assert_eq!(s[2].project_label, "gone");
+    }
+
+    #[test]
+    fn folders_inside_a_project_belong_to_it() {
+        let shop = scan_cwds(
+            &[
+                "/Users/me/Projects/Shop",
+                "/Users/me/Projects/Shop/app",
+                "/Users/me/Projects/Shop/app/src-tauri",
+                "/Users/me/Projects/Shop/app/src/components",
+                "/Users/me/Projects/Shop/reports",
+                "/Users/me/Projects/Shop-2",
+            ],
+            &Aliases::new(),
+        );
+        assert_eq!(keys(&shop[..5]), ["/Users/me/Projects/Shop"; 5]);
+        assert_eq!(shop[5].project_key, "/Users/me/Projects/Shop-2");
+
+        // A session inside `app` is enough; none has to run in `app` itself.
+        let inside = scan_cwds(
+            &["/Users/me/Shop/app/src-tauri", "/Users/me/Shop/reports"],
+            &Aliases::new(),
+        );
+        assert_eq!(keys(&inside), ["/Users/me/Shop"; 2]);
+
+        let repo = scan_cwds(
+            &[
+                "/Users/me/code/blog/.claude/worktrees/fix/src",
+                "/Users/me/code/blog/docs",
+            ],
+            &Aliases::new(),
+        );
+        assert_eq!(keys(&repo), ["/Users/me/code/blog"; 2]);
+    }
+
+    #[test]
+    fn a_nested_project_wins_over_the_one_around_it() {
+        let s = scan_cwds(
+            &[
+                "/Users/me/Work/.claude/worktrees/tidy",
+                "/Users/me/Work/notes",
+                "/Users/me/Work/Shop/app",
+                "/Users/me/Work/Shop/reports",
+            ],
+            &Aliases::new(),
+        );
+        assert_eq!(
+            keys(&s),
+            [
+                "/Users/me/Work",
+                "/Users/me/Work",
+                "/Users/me/Work/Shop",
+                "/Users/me/Work/Shop",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plain_session_folder_does_not_swallow_the_folders_inside_it() {
+        let cwds = ["/Users/me/code", "/Users/me/code/shop", "/Users/me/code/shop/src"];
+        assert_eq!(keys(&scan_cwds(&cwds, &Aliases::new())), cwds);
+    }
+
+    #[test]
+    fn home_and_the_folders_above_it_are_never_a_project_root() {
+        let s = scan_cwds(
+            &[
+                "/Users/me/.claude/worktrees/x",
+                "/Users/.claude/worktrees/x",
+                "/.claude/worktrees/x",
+                "/Users/me/app",
+                "/Users/app",
+                "/app",
+                "/Users/me/notes",
+                "/Users/other",
+                "/srv/site",
+            ],
+            &Aliases::new(),
+        );
+        assert_eq!(
+            keys(&s),
+            [
+                "/Users/me",
+                "/Users",
+                "",
+                "/Users/me/app",
+                "/Users/app",
+                "/app",
+                "/Users/me/notes",
+                "/Users/other",
+                "/srv/site",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_existing_app_folder_folds_only_if_it_is_a_repo() {
+        let disk = TempDir::new().unwrap();
+        let path = |p: &str| format!("{}/{p}", disk.path().display());
+        fs::create_dir_all(path("site/src/app/pages")).unwrap();
+        fs::create_dir_all(path("Shop/app/.git")).unwrap();
+        fs::create_dir_all(path("Shop/app/src/app")).unwrap();
+        // `.git` is a file in a submodule or linked worktree.
+        fs::create_dir_all(path("Blog/app")).unwrap();
+        fs::write(path("Blog/app/.git"), "gitdir: elsewhere").unwrap();
+
+        let cwds = [
+            "site/src/app",
+            "site/src/app/pages",
+            "site/src",
+            "Shop/app",
+            "Shop/app/src/app",
+            "Blog/app",
+            "Gone/app",
+        ]
+        .map(path);
+        let s = scan_cwds(&cwds.each_ref().map(String::as_str), &Aliases::new());
+        let expected = [
+            "site/src/app",
+            "site/src/app/pages",
+            "site/src",
+            "Shop",
+            "Shop",
+            "Blog",
+            "Gone",
+        ]
+        .map(path);
+        assert_eq!(keys(&s), expected);
+    }
+
+    #[test]
+    fn a_deleted_app_folder_inside_an_app_repo_does_not_split_it() {
+        let s = scan_cwds(
+            &[
+                "/Users/me/Shop/app",
+                "/Users/me/Shop/app/app/pages",
+                "/Users/me/Shop/app/src/app",
+                "/Users/me/Shop/app/src",
+            ],
+            &Aliases::new(),
+        );
+        assert_eq!(keys(&s), ["/Users/me/Shop"; 4]);
+    }
+
+    #[test]
+    fn an_app_repo_inside_an_app_repo_is_its_own_project() {
+        let disk = TempDir::new().unwrap();
+        let path = |p: &str| format!("{}/{p}", disk.path().display());
+        fs::create_dir_all(path("Shop/app/.git")).unwrap();
+        fs::create_dir_all(path("Shop/app/app/.git")).unwrap();
+        fs::create_dir_all(path("Shop/app/tools/app/.git")).unwrap();
+
+        let cwds = ["Shop/app", "Shop/app/app", "Shop/app/tools/app"].map(path);
+        let s = scan_cwds(&cwds.each_ref().map(String::as_str), &Aliases::new());
+        // `Shop/app` stays part of Shop, so a repo directly in it does too.
+        assert_eq!(keys(&s), ["Shop", "Shop", "Shop/app/tools"].map(path));
+    }
+
+    #[test]
+    fn an_encoded_name_shared_by_two_repos_is_not_guessed() {
+        // Both repos encode to -Users-me-a-b. Repeated because the order of a
+        // HashMap differs between runs.
+        for _ in 0..50 {
+            let s = scan(
+                &[
+                    ("-Users-me-a-b", Some("/Users/me/a-b")),
+                    (
+                        "-Users-me-a-b--claude-worktrees-x",
+                        Some("/Users/me/a/b/.claude/worktrees/x"),
+                    ),
+                    ("-Users-me-a-b--claude-worktrees-y", None),
+                ],
+                &Aliases::new(),
+            );
+            assert_eq!(keys(&s), ["/Users/me/a-b", "/Users/me/a/b", "-Users-me-a-b"]);
+        }
+
+        // Two sessions sharing one folder are both candidates.
+        let s = scan(
+            &[
+                ("-Users-me-a-b", Some("/Users/me/a-b")),
+                ("-Users-me-a-b", Some("/Users/me/a/b")),
+                ("-Users-me-a-b--claude-worktrees-y", None),
+            ],
+            &Aliases::new(),
+        );
+        assert_eq!(s[2].project_key, "-Users-me-a-b");
+    }
+
+    #[test]
+    fn an_encoded_name_is_used_when_every_candidate_is_the_same_project() {
+        let s = scan(
+            &[
+                ("-Users-me-a-b", Some("/Users/me/a-b")),
+                ("-Users-me-a-b", Some("/Users/me/a/b")),
+                ("-Users-me-a-b--claude-worktrees-y", None),
+            ],
+            &aliases(&[("/Users/me/a/b", "/Users/me/a-b")]),
+        );
+        assert_eq!(keys(&s), ["/Users/me/a-b"; 3]);
     }
 
     #[test]

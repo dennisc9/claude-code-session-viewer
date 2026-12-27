@@ -23,12 +23,12 @@ const sessions = [
 ];
 
 /** Fake backend that stores project favorites the way the Rust side does. */
-function backend(storedFavorites: string[], aliasError?: string) {
+function backend(storedFavorites: string[], aliasError?: string, listed = () => sessions) {
   const stored = new Set(storedFavorites);
   invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
     switch (cmd) {
       case "list_sessions":
-        return sessions;
+        return listed();
       case "check_project_aliases":
         if (aliasError) throw aliasError;
         return null;
@@ -82,5 +82,39 @@ describe("App project grouping", () => {
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Project aliases ignored");
     expect(screen.getByText("In repo")).toBeInTheDocument();
+  });
+
+  it("falls back to All when a reload merges the selected project away", async () => {
+    let listed = sessions;
+    backend([], undefined, () => listed);
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: /^blog\s*1$/ }));
+    expect(screen.queryByText("In repo")).toBeNull();
+
+    // Still there: the selection stays.
+    await userEvent.click(screen.getByRole("button", { name: "Reload sessions" }));
+    expect(await screen.findByText("Elsewhere")).toBeInTheDocument();
+    expect(screen.queryByText("In repo")).toBeNull();
+
+    listed = sessions.map((s) => ({ ...s, ...shop }));
+    await userEvent.click(screen.getByRole("button", { name: "Reload sessions" }));
+    expect(await screen.findByText("In repo")).toBeInTheDocument();
+    expect(screen.getByText("Elsewhere")).toBeInTheDocument();
+    expect(screen.queryByText("No sessions match.")).toBeNull();
+  });
+
+  it("unstars one of two projects that share a session folder, keeping the other", async () => {
+    const pair = [
+      makeSession({ id: "x", projectDir: "-me-a-b", projectKey: "/me/a/b", projectLabel: "b" }),
+      makeSession({ id: "y", projectDir: "-me-a-b", projectKey: "/me/a-b", projectLabel: "a-b" }),
+    ];
+    const stored = backend(["-me-a-b"], undefined, () => pair);
+    render(<App />);
+    const row = (await screen.findByRole("button", { name: /^b\s*1$/ })).closest<HTMLElement>(
+      ".project-row",
+    )!;
+    await userEvent.click(within(row).getByRole("button", { name: "Unfavorite project" }));
+    expect(within(row).getByRole("button", { name: "Favorite project" })).toBeInTheDocument();
+    expect([...stored]).toEqual(["/me/a-b"]);
   });
 });

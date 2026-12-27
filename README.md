@@ -20,8 +20,8 @@ and gives you a fast UI on top of them:
 
 - **Browse every session** grouped by project, with model, token count, message count, and
   the first/last message of each conversation.
-- **One entry per project** — sessions run in Claude worktrees, or in a repo folder named `app`,
-  are grouped under their project; the card shows the worktree name.
+- **One entry per project** — sessions run in Claude worktrees, in a repo folder named `app`, or in
+  any folder inside such a project are grouped under it; the card shows the worktree name.
 - **Merge moved or renamed folders** with a small [alias file](#merging-moved-or-renamed-projects).
 - **Search** across session name, first message, and last message.
 - **Sort** by last active or created date.
