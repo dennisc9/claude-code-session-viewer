@@ -158,11 +158,9 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
                     }
                 }
             }
-            "system" => {
-                if obj.get("subtype").and_then(|v| v.as_str()) == Some("turn_duration") {
-                    if let Some(mc) = obj.get("messageCount").and_then(|v| v.as_u64()) {
-                        message_count = Some(mc);
-                    }
+            "system" if obj.get("subtype").and_then(|v| v.as_str()) == Some("turn_duration") => {
+                if let Some(mc) = obj.get("messageCount").and_then(|v| v.as_u64()) {
+                    message_count = Some(mc);
                 }
             }
             _ => {}

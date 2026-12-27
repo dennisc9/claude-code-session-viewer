@@ -33,8 +33,9 @@ It's a viewer/manager, not a conversation reader — see [`PLAN.md`](PLAN.md) fo
 ## Requirements
 
 - **macOS** (the app is macOS-first; the VS Code launcher and packaging target macOS).
-- **Node.js 18+** and npm.
-- **Rust toolchain** via [rustup](https://rustup.rs/) — Tauri compiles a native Rust backend.
+- **Node.js** at the version in [`.nvmrc`](.nvmrc) (`nvm install`) and npm.
+- **Rust toolchain** via [rustup](https://rustup.rs/), which installs the version pinned in
+  [`src-tauri/rust-toolchain.toml`](src-tauri/rust-toolchain.toml) on first use — Tauri compiles a native Rust backend.
 - Tauri's system prerequisites for macOS (Xcode Command Line Tools). See the
   [Tauri prerequisites guide](https://tauri.app/start/prerequisites/).
 
