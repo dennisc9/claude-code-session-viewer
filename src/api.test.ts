@@ -20,6 +20,10 @@ import {
   getFavoriteProjects,
   setFavoriteProject,
   copyResumeCommand,
+  readSessionStatuses,
+  installStatusHooks,
+  uninstallStatusHooks,
+  hooksInstalled,
 } from "./api";
 
 describe("api", () => {
@@ -96,5 +100,27 @@ describe("api", () => {
     expect(writeText).toHaveBeenCalledWith("claude --resume sid-42");
     // It must NOT go through the IPC invoke channel.
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("readSessionStatuses invokes read_session_statuses with no args", async () => {
+    invoke.mockResolvedValue([]);
+    await readSessionStatuses();
+    expect(invoke).toHaveBeenCalledWith("read_session_statuses");
+  });
+
+  it("installStatusHooks invokes install_status_hooks with no args", async () => {
+    await installStatusHooks();
+    expect(invoke).toHaveBeenCalledWith("install_status_hooks");
+  });
+
+  it("uninstallStatusHooks invokes uninstall_status_hooks with no args", async () => {
+    await uninstallStatusHooks();
+    expect(invoke).toHaveBeenCalledWith("uninstall_status_hooks");
+  });
+
+  it("hooksInstalled invokes hooks_installed with no args", async () => {
+    invoke.mockResolvedValue(true);
+    await expect(hooksInstalled()).resolves.toBe(true);
+    expect(invoke).toHaveBeenCalledWith("hooks_installed");
   });
 });

@@ -27,6 +27,10 @@ and gives you a fast UI on top of them:
 - **Copy resume command** — puts `claude --resume <id>` on your clipboard.
 - **Open in Finder** or **VS Code** — opens the session's working directory.
 - **Favorite** sessions with a star (persisted in the app's data directory).
+- **Live session tracking** — a menu-bar tray shows which sessions are currently running or
+  waiting on your input, with a native notification on the transition into waiting. Opt in with
+  the in-app banner (installs Claude Code hooks additively into `~/.claude/settings.json`); a
+  matching badge shows on each session card in the window.
 
 It's a viewer/manager, not a conversation reader — see [`PLAN.md`](PLAN.md) for scope.
 

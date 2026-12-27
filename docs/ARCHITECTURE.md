@@ -94,9 +94,38 @@ at the bottom of that file, and wrapped with typed functions in `src/api.ts`.
 | `set_favorite`     | `sessionId`, `favorite`                   | `string[]`       | Toggle and persist; returns the full updated set.   |
 | `get_favorite_projects` | —                                    | `string[]`       | Read favorited project dirs from app data.          |
 | `set_favorite_project`  | `projectDir`, `favorite`             | `string[]`       | Toggle and persist; returns the full updated set.   |
+| `read_session_statuses` | —                                    | `SessionStatus[]` | Read `~/.claude/session-status/*.json`.            |
+| `install_status_hooks`  | —                                    | —                 | Write `hook.sh` and merge hook entries into `~/.claude/settings.json`. |
+| `uninstall_status_hooks`| —                                    | —                 | Remove our hook entries from `settings.json` and delete `hook.sh`. |
+| `hooks_installed`       | —                                    | `bool`            | True if `hook.sh` exists and all managed events are wired up. |
 
 `copyResumeCommand` (in `api.ts`) is **not** a Rust command — it writes `claude --resume <id>` to the
 clipboard via the clipboard-manager plugin directly from the frontend.
+
+## Live session status (menu-bar tray)
+
+Claude Code hooks, installed additively into `~/.claude/settings.json` by `install_status_hooks`,
+write one status file per live session to `~/.claude/session-status/<session_id>.json`:
+
+```json
+{ "sessionId": "...", "status": "running" | "waiting", "cwd": "...", "transcriptPath": "...", "updatedAt": 1234567890 }
+```
+
+`~/.claude/session-status/hook.sh` (POSIX `sh`, written and `chmod +x`'d by `install_status_hooks`)
+reads the hook JSON payload from stdin, extracts `session_id` / `cwd` / `transcript_path` with `sed`,
+and on `SessionStart`/`UserPromptSubmit` writes `status: "running"`, on `Stop`/`Notification` writes
+`status: "waiting"`, and on `SessionEnd` deletes the file. We subscribe to those five events only —
+never `SubagentStop` — so sub-agent activity never trips the tray or a notification.
+
+A 1-second poll thread (spawned in `.setup()`) reads the status dir, diffs each session's status
+against the previous tick (`StatusState.prev_status`), and fires exactly one OS notification per
+transition into `waiting`. It rebuilds the native tray menu (`build_menu_rows`: live sessions first,
+then the most-recently-active sessions from the cached scan, capped at 10) and emits
+`session-status-changed`, which `App.tsx` listens for to refresh badges in the window.
+
+`merge_status_hooks`/`remove_status_hooks`/`has_status_hooks` operate on `serde_json::Value` so they're
+unit-testable without touching a real `settings.json`; they're additive and preserve any hooks the
+user already had configured for the same events.
 
 ### Adding a command — checklist
 
