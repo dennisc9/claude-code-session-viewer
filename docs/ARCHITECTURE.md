@@ -35,7 +35,7 @@ Rust backend and the React frontend. For the product spec and feature scope, see
   Filtering, sorting, and search all happen client-side in `App.tsx` over the in-memory list.
 - **Favorites are the one piece of state with no native Claude equivalent.** They persist as JSON
   arrays inside the Tauri app-data dir: session-id favorites in `favorites.json`, and favorited
-  project dirs (which pin a project to the top of the sidebar) in `favorite_projects.json`. Both files
+  projects (which pin a project to the top of the sidebar) in `favorite_projects.json`. Both files
   share the same read/write helpers (`read_favorites`/`write_favorite`), which operate on any string-id
   set. The location is resolved at runtime via `app.path().app_data_dir()`, which Tauri maps to the
   per-user, per-OS data directory (e.g. `~/Library/Application Support/<identifier>/` on macOS,
@@ -60,7 +60,9 @@ The parser (`parse_session` in `src-tauri/src/lib.rs`) walks the lines once and 
 | `firstMessage`   | Text of the first `{"type":"user"}` message (see text extraction below).           |
 | `lastMessage`    | `{"type":"last-prompt","lastPrompt":"…"}` — last seen.                             |
 | `projectDir`     | Raw `~/.claude/projects` subdirectory name (path with `/` → `-`).                  |
-| `projectLabel`   | Basename of `cwd`, falling back to the last `-`-segment of `projectDir`.           |
+| `projectKey`     | Project the session is grouped under (see "Project grouping" below).               |
+| `projectLabel`   | Last part of `projectKey`.                                                         |
+| `worktree`       | `<name>` when the session ran in `<repo>/.claude/worktrees/<name>`, else null.     |
 
 **Text extraction:** a message `content` field may be either a plain string or an array of
 content blocks. `extract_text()` handles both — for arrays it concatenates the `text` of each
@@ -68,6 +70,30 @@ content blocks. `extract_text()` handles both — for arrays it concatenates the
 
 **Robustness:** unparseable lines, empty lines, and unreadable files are skipped, not fatal —
 the scan never aborts on one bad file or line.
+
+### Project grouping
+
+`assign_projects` in `src-tauri/src/projects.rs` sets `projectKey` once all sessions are parsed.
+The rules use path text only, because old folders may no longer exist. In order:
+
+1. **Aliases** from `project_aliases.json` in the app-data dir: a JSON object of old path to
+   current path, absolute or starting with `~/`. An alias covers the folder and everything in it;
+   the longest match wins and the result is not looked up again. A missing file means no aliases.
+   A broken one (bad JSON, a non-string value, a relative path) means no aliases at all, and
+   `check_project_aliases` returns the reason, which the UI shows.
+2. **Worktrees:** `<repo>/.claude/worktrees/<name>/…` becomes `<repo>`.
+3. **`app` repos:** `<project>/app` becomes `<project>`, except directly in the home folder.
+
+What is left is the key, so projects that share only a folder name stay separate. Other subfolders
+of a repo are separate projects.
+
+The path used is the session's `cwd` if it matches its `projectDir`, otherwise the path of the other
+sessions in that `projectDir`. A `projectDir` with no `cwd` at all uses its own name as the key, or
+its repo's key if it is a worktree of a known repo.
+
+**Project favorites** are stored as a list of ids that can be a `projectKey` or a `projectDir`
+(the only form before grouping). A project is a favorite if any of its ids is stored; toggling adds
+or removes all of them.
 
 ### Write contract — rename
 
@@ -88,12 +114,13 @@ at the bottom of that file, and wrapped with typed functions in `src/api.ts`.
 | Command            | Args (camelCase)                          | Returns          | Effect                                              |
 | ------------------ | ----------------------------------------- | ---------------- | --------------------------------------------------- |
 | `list_sessions`    | —                                         | `Session[]`      | Scan + parse all session files.                     |
+| `check_project_aliases` | —                                    | —                | Fails with a readable reason if the alias file is broken. |
 | `rename_session`   | `filePath`, `sessionId`, `newTitle`       | —                | Append an `ai-title` line.                          |
 | `open_in_vscode`   | `path`                                    | —                | Open a folder in VS Code (CLI, then `open -a`).     |
 | `get_favorites`    | —                                         | `string[]`       | Read favorited session ids from app data.           |
 | `set_favorite`     | `sessionId`, `favorite`                   | `string[]`       | Toggle and persist; returns the full updated set.   |
-| `get_favorite_projects` | —                                    | `string[]`       | Read favorited project dirs from app data.          |
-| `set_favorite_project`  | `projectDir`, `favorite`             | `string[]`       | Toggle and persist; returns the full updated set.   |
+| `get_favorite_projects` | —                                    | `string[]`       | Read stored project favorites (keys and dirs).      |
+| `set_favorite_project`  | `projectIds`, `favorite`             | `string[]`       | Toggle and persist; returns the full updated set.   |
 
 `copyResumeCommand` (in `api.ts`) is **not** a Rust command — it writes `claude --resume <id>` to the
 clipboard via the clipboard-manager plugin directly from the frontend.

@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { filterSortSessions, sortProjects, type FilterOptions } from "./filter";
+import {
+  favoriteProjectKeys,
+  filterSortSessions,
+  groupProjects,
+  projectFavoriteIds,
+  sortProjects,
+  type FilterOptions,
+} from "./filter";
 import type { ProjectGroup } from "./components/Sidebar";
 import { makeSession } from "./test/factory";
 
@@ -81,9 +88,9 @@ describe("filterSortSessions", () => {
     expect(out.map((s) => s.id)).toEqual(["b"]);
   });
 
-  it("filters to a single project dir", () => {
-    const a = makeSession({ id: "a", projectDir: "-proj-one" });
-    const b = makeSession({ id: "b", projectDir: "-proj-two" });
+  it("filters to a single project", () => {
+    const a = makeSession({ id: "a", projectKey: "-proj-one" });
+    const b = makeSession({ id: "b", projectKey: "-proj-two" });
     const out = filterSortSessions([a, b], {
       ...base,
       filter: { type: "project", dir: "-proj-two" },
@@ -111,9 +118,9 @@ describe("filterSortSessions", () => {
   });
 
   it("combines a project filter with a search query", () => {
-    const a = makeSession({ id: "a", projectDir: "-p1", name: "alpha" });
-    const b = makeSession({ id: "b", projectDir: "-p1", name: "beta" });
-    const c = makeSession({ id: "c", projectDir: "-p2", name: "alpha" });
+    const a = makeSession({ id: "a", projectKey: "-p1", name: "alpha" });
+    const b = makeSession({ id: "b", projectKey: "-p1", name: "beta" });
+    const c = makeSession({ id: "c", projectKey: "-p2", name: "alpha" });
     const out = filterSortSessions([a, b, c], {
       ...base,
       filter: { type: "project", dir: "-p1" },
@@ -149,5 +156,38 @@ describe("sortProjects", () => {
     const snapshot = projects.map((p) => p.dir);
     sortProjects(projects, new Set(["-c"]));
     expect(projects.map((p) => p.dir)).toEqual(snapshot);
+  });
+});
+
+describe("project groups", () => {
+  const shop = { projectKey: "/me/shop", projectLabel: "shop" };
+  const sessions = [
+    makeSession({ ...shop, id: "a", projectDir: "-me-shop-app" }),
+    makeSession({ ...shop, id: "b", projectDir: "-me-shop-app--claude-worktrees-qa" }),
+    makeSession({ id: "c", projectKey: "/other/shop", projectLabel: "shop", projectDir: "-other-shop" }),
+  ];
+
+  it("makes one entry per project and keeps same-named projects apart", () => {
+    expect(groupProjects(sessions)).toEqual([
+      { dir: "/me/shop", label: "shop", count: 2 },
+      { dir: "/other/shop", label: "shop", count: 1 },
+    ]);
+  });
+
+  it("keeps a favorite that was saved under any of the project's folders", () => {
+    for (const saved of ["-me-shop-app", "-me-shop-app--claude-worktrees-qa", "/me/shop"]) {
+      expect(favoriteProjectKeys(sessions, new Set([saved]))).toEqual(
+        new Set(["/me/shop"]),
+      );
+    }
+    expect(favoriteProjectKeys(sessions, new Set(["-gone"]))).toEqual(new Set());
+  });
+
+  it("lists every id to clear when a project is unfavorited", () => {
+    expect(projectFavoriteIds(sessions, "/me/shop")).toEqual([
+      "/me/shop",
+      "-me-shop-app",
+      "-me-shop-app--claude-worktrees-qa",
+    ]);
   });
 });

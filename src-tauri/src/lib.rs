@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::Manager;
 
+mod projects;
+
 /// One Claude Code session, distilled from a single `.jsonl` file.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -17,8 +19,13 @@ struct Session {
     file_path: String,
     /// The raw `~/.claude/projects` subdirectory name this session lives in.
     project_dir: String,
-    /// Friendly project label (basename of the cwd, falling back to the dir).
+    /// Identifies the project this session is grouped under: the project's path,
+    /// or a session folder name when no path is known. See `projects.rs`.
+    project_key: String,
+    /// Friendly project label (last part of `project_key`).
     project_label: String,
+    /// Name of the Claude worktree the session ran in, if any.
+    worktree: Option<String>,
     /// Last-seen `ai-title`, if any.
     name: Option<String>,
     /// Working directory from user messages.
@@ -167,7 +174,8 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
         }
     }
 
-    // Friendly label: basename of cwd, else last segment of the dir name.
+    // Label for this file alone: basename of cwd, else last segment of the dir
+    // name. `assign_projects` replaces it once all sessions are known.
     let project_label = cwd
         .as_ref()
         .and_then(|c| c.rsplit('/').next())
@@ -184,7 +192,9 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
         id,
         file_path: path.to_string_lossy().to_string(),
         project_dir: project_dir.to_string(),
+        project_key: project_dir.to_string(),
         project_label,
+        worktree: None,
         name,
         cwd,
         created,
@@ -197,17 +207,43 @@ fn parse_session(path: &Path, project_dir: &str) -> Option<Session> {
     })
 }
 
-/// Scan `~/.claude/projects/` and return every parsed session.
+fn home_dir() -> Result<PathBuf, String> {
+    dirs::home_dir().ok_or("Could not resolve home directory".to_string())
+}
+
+fn load_project_aliases(app: &tauri::AppHandle) -> Result<projects::Aliases, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    projects::load_aliases(
+        &dir.join("project_aliases.json"),
+        &home_dir()?.to_string_lossy(),
+    )
+}
+
+/// Err with a readable message when `project_aliases.json` is broken.
 #[tauri::command]
-fn list_sessions() -> Result<Vec<Session>, String> {
-    let home = dirs::home_dir().ok_or("Could not resolve home directory")?;
-    let projects = home.join(".claude").join("projects");
+fn check_project_aliases(app: tauri::AppHandle) -> Result<(), String> {
+    load_project_aliases(&app).map(|_| ())
+}
+
+/// Scan `~/.claude/projects/` and return every parsed session, grouped by project.
+#[tauri::command]
+fn list_sessions(app: tauri::AppHandle) -> Result<Vec<Session>, String> {
+    let home = home_dir()?;
+    let mut sessions = scan_sessions(&home.join(".claude").join("projects"))?;
+    // A broken alias file is reported by `check_project_aliases`.
+    let aliases = load_project_aliases(&app).unwrap_or_default();
+    projects::assign_projects(&mut sessions, &aliases, &home.to_string_lossy());
+    Ok(sessions)
+}
+
+/// Parse every session file under `projects`.
+fn scan_sessions(projects: &Path) -> Result<Vec<Session>, String> {
     if !projects.exists() {
         return Ok(Vec::new());
     }
 
     let mut sessions = Vec::new();
-    let dirs = fs::read_dir(&projects).map_err(|e| e.to_string())?;
+    let dirs = fs::read_dir(projects).map_err(|e| e.to_string())?;
     for dir_entry in dirs.flatten() {
         let dir_path = dir_entry.path();
         if !dir_path.is_dir() {
@@ -321,12 +357,23 @@ fn read_favorites(path: &Path) -> Result<Vec<String>, String> {
 /// Toggle a session id in the `favorites.json` at `path` and persist the full,
 /// sorted set. Returns the updated set.
 fn write_favorite(path: &Path, session_id: &str, favorite: bool) -> Result<Vec<String>, String> {
+    write_favorites(path, &[session_id.to_string()], favorite)
+}
+
+/// Same as `write_favorite`, for several ids in one write.
+fn write_favorites(
+    path: &Path,
+    changed: &[String],
+    favorite: bool,
+) -> Result<Vec<String>, String> {
     let mut ids: BTreeSet<String> = read_favorites(path)?.into_iter().collect();
 
-    if favorite {
-        ids.insert(session_id.to_string());
-    } else {
-        ids.remove(session_id);
+    for id in changed {
+        if favorite {
+            ids.insert(id.clone());
+        } else {
+            ids.remove(id);
+        }
     }
 
     let out: Vec<String> = ids.into_iter().collect();
@@ -351,21 +398,21 @@ fn set_favorite(
     write_favorite(&favorites_path(&app)?, &session_id, favorite)
 }
 
-/// Read the set of favorited project dirs from app data.
+/// Read the stored project favorites (project keys and session folder names).
 #[tauri::command]
 fn get_favorite_projects(app: tauri::AppHandle) -> Result<Vec<String>, String> {
     read_favorites(&favorite_projects_path(&app)?)
 }
 
-/// Toggle a project's favorite state and persist the full set. The id is the
-/// raw `~/.claude/projects` subdirectory name (`Session.project_dir`).
+/// Toggle a project's favorite state and persist the full set. `project_ids` is
+/// the project's key plus the session folder names (`Session.project_dir`) in it.
 #[tauri::command]
 fn set_favorite_project(
     app: tauri::AppHandle,
-    project_dir: String,
+    project_ids: Vec<String>,
     favorite: bool,
 ) -> Result<Vec<String>, String> {
-    write_favorite(&favorite_projects_path(&app)?, &project_dir, favorite)
+    write_favorites(&favorite_projects_path(&app)?, &project_ids, favorite)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -375,6 +422,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             list_sessions,
+            check_project_aliases,
             rename_session,
             open_in_finder,
             open_in_vscode,
@@ -632,5 +680,19 @@ mod tests {
         // Removing something absent is a no-op, not an error.
         let removed = write_favorite(&path, "absent", false).unwrap();
         assert_eq!(removed, vec!["x"]);
+    }
+
+    #[test]
+    fn write_favorites_changes_several_ids_and_keeps_the_rest() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("favorite_projects.json");
+        fs::write(&path, r#"["-Users-me-shop","-Users-me-blog"]"#).unwrap();
+        let group = ["-Users-me-shop".to_string(), "/Users/me/shop".to_string()];
+
+        let removed = write_favorites(&path, &group, false).unwrap();
+        assert_eq!(removed, vec!["-Users-me-blog"]);
+        let added = write_favorites(&path, &group, true).unwrap();
+        assert_eq!(added, vec!["-Users-me-blog", "-Users-me-shop", "/Users/me/shop"]);
+        assert_eq!(read_favorites(&path).unwrap(), added);
     }
 }

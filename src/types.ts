@@ -3,7 +3,11 @@ export interface Session {
   id: string;
   filePath: string;
   projectDir: string;
+  /** Identifies the project the session is grouped under. */
+  projectKey: string;
   projectLabel: string;
+  /** Name of the Claude worktree the session ran in, if any. */
+  worktree: string | null;
   name: string | null;
   cwd: string | null;
   created: string | null;

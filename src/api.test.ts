@@ -11,6 +11,7 @@ vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
 }));
 
 import {
+  checkProjectAliases,
   listSessions,
   renameSession,
   openInFinder,
@@ -34,6 +35,11 @@ describe("api", () => {
     invoke.mockResolvedValue([]);
     await listSessions();
     expect(invoke).toHaveBeenCalledWith("list_sessions");
+  });
+
+  it("checkProjectAliases invokes check_project_aliases with no args", async () => {
+    await checkProjectAliases();
+    expect(invoke).toHaveBeenCalledWith("check_project_aliases");
   });
 
   it("renameSession passes camelCase filePath/sessionId/newTitle", async () => {
@@ -81,11 +87,11 @@ describe("api", () => {
     expect(invoke).toHaveBeenCalledWith("get_favorite_projects");
   });
 
-  it("setFavoriteProject passes camelCase projectDir and favorite flag", async () => {
+  it("setFavoriteProject passes camelCase projectIds and favorite flag", async () => {
     invoke.mockResolvedValue(["-Users-me-alpha"]);
-    const out = await setFavoriteProject("-Users-me-alpha", true);
+    const out = await setFavoriteProject(["/Users/me/alpha", "-Users-me-alpha"], true);
     expect(invoke).toHaveBeenCalledWith("set_favorite_project", {
-      projectDir: "-Users-me-alpha",
+      projectIds: ["/Users/me/alpha", "-Users-me-alpha"],
       favorite: true,
     });
     expect(out).toEqual(["-Users-me-alpha"]);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  checkProjectAliases,
   copyResumeCommand,
   getFavoriteProjects,
   getFavorites,
@@ -11,10 +12,16 @@ import {
   setFavoriteProject,
 } from "./api";
 import type { Session, SortKey, SortDir } from "./types";
-import { filterSortSessions, sortProjects } from "./filter";
+import {
+  favoriteProjectKeys,
+  filterSortSessions,
+  groupProjects,
+  projectFavoriteIds,
+  sortProjects,
+} from "./filter";
 import { clampSidebarWidth, loadSidebarWidth, saveSidebarWidth } from "./layout";
 import iconUrl from "./assets/icon.png";
-import { Sidebar, type Filter, type ProjectGroup } from "./components/Sidebar";
+import { Sidebar, type Filter } from "./components/Sidebar";
 import { SessionCard } from "./components/SessionCard";
 import { Search, ArrowUp, ArrowDown, RefreshCw, GripVertical } from "lucide-react";
 import "./App.css";
@@ -22,11 +29,12 @@ import "./App.css";
 export default function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
-  const [favoriteProjects, setFavoriteProjects] = useState<Set<string>>(
-    new Set(),
-  );
+  const [storedProjectFavorites, setStoredProjectFavorites] = useState<
+    Set<string>
+  >(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [aliasError, setAliasError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
@@ -41,14 +49,16 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [s, favs, projFavs] = await Promise.all([
+      const [s, favs, projFavs, aliasProblem] = await Promise.all([
         listSessions(),
         getFavorites(),
         getFavoriteProjects(),
+        checkProjectAliases().then(() => null, String),
       ]);
       setSessions(s);
       setFavorites(new Set(favs));
-      setFavoriteProjects(new Set(projFavs));
+      setStoredProjectFavorites(new Set(projFavs));
+      setAliasError(aliasProblem);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -91,22 +101,14 @@ export default function App() {
   }, []);
 
   // Project groups for the sidebar, favorited projects pinned to the top.
-  const projects = useMemo<ProjectGroup[]>(() => {
-    const map = new Map<string, ProjectGroup>();
-    for (const s of sessions) {
-      const existing = map.get(s.projectDir);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        map.set(s.projectDir, {
-          dir: s.projectDir,
-          label: s.projectLabel,
-          count: 1,
-        });
-      }
-    }
-    return sortProjects([...map.values()], favoriteProjects);
-  }, [sessions, favoriteProjects]);
+  const favoriteProjects = useMemo(
+    () => favoriteProjectKeys(sessions, storedProjectFavorites),
+    [sessions, storedProjectFavorites],
+  );
+  const projects = useMemo(
+    () => sortProjects(groupProjects(sessions), favoriteProjects),
+    [sessions, favoriteProjects],
+  );
 
   const visible = useMemo(
     () => filterSortSessions(sessions, { search, filter, favorites, sortKey, sortDir }),
@@ -127,16 +129,19 @@ export default function App() {
   );
 
   const onToggleFavoriteProject = useCallback(
-    async (dir: string) => {
-      const willFavorite = !favoriteProjects.has(dir);
+    async (key: string) => {
+      const willFavorite = !favoriteProjects.has(key);
       try {
-        const updated = await setFavoriteProject(dir, willFavorite);
-        setFavoriteProjects(new Set(updated));
+        const updated = await setFavoriteProject(
+          projectFavoriteIds(sessions, key),
+          willFavorite,
+        );
+        setStoredProjectFavorites(new Set(updated));
       } catch (e) {
         showToast(`Failed to update project favorite: ${e}`);
       }
     },
-    [favoriteProjects, showToast],
+    [sessions, favoriteProjects, showToast],
   );
 
   const onRename = useCallback(
@@ -269,6 +274,11 @@ export default function App() {
         <main className="content">
           {loading && <div className="state">Loading sessions…</div>}
           {error && <div className="state error">{error}</div>}
+          {aliasError && (
+            <div className="state error" role="alert">
+              {aliasError}
+            </div>
+          )}
           {!loading && !error && visible.length === 0 && (
             <div className="state">No sessions match.</div>
           )}

@@ -3,6 +3,46 @@
 import type { Session, SortKey, SortDir } from "./types";
 import type { Filter, ProjectGroup } from "./components/Sidebar";
 
+/** One sidebar entry per project, in first-seen order. */
+export function groupProjects(sessions: Session[]): ProjectGroup[] {
+  const map = new Map<string, ProjectGroup>();
+  for (const s of sessions) {
+    const existing = map.get(s.projectKey);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      map.set(s.projectKey, {
+        dir: s.projectKey,
+        label: s.projectLabel,
+        count: 1,
+      });
+    }
+  }
+  return [...map.values()];
+}
+
+/** Every id a project's favorite may be stored under: its key, plus the session
+ *  folders in it. Favorites saved before grouping are folder names, and a key
+ *  changes when an alias is added, so either one counts. */
+export function projectFavoriteIds(sessions: Session[], key: string): string[] {
+  const dirs = sessions
+    .filter((s) => s.projectKey === key)
+    .map((s) => s.projectDir);
+  return [...new Set([key, ...dirs])];
+}
+
+/** The keys of the projects that the stored favorites point at. */
+export function favoriteProjectKeys(
+  sessions: Session[],
+  stored: Set<string>,
+): Set<string> {
+  return new Set(
+    sessions
+      .filter((s) => stored.has(s.projectKey) || stored.has(s.projectDir))
+      .map((s) => s.projectKey),
+  );
+}
+
 /** Order the sidebar projects: favorited ones first (each group keeping its
  *  alphabetical order), so favorites are pinned to the top of the list.
  *  Returns a new array; the input is never mutated. */
@@ -21,7 +61,7 @@ export function sortProjects(
 export interface FilterOptions {
   /** Free-text query matched against name + first + last message. */
   search: string;
-  /** Active sidebar filter (all / favorites / a project dir). */
+  /** Active sidebar filter (all / favorites / a project). */
   filter: Filter;
   /** Set of favorited session ids. */
   favorites: Set<string>;
@@ -43,7 +83,7 @@ export function filterSortSessions(
   if (filter.type === "favorites") {
     list = list.filter((s) => favorites.has(s.id));
   } else if (filter.type === "project") {
-    list = list.filter((s) => s.projectDir === filter.dir);
+    list = list.filter((s) => s.projectKey === filter.dir);
   }
 
   if (q) {
