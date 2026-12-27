@@ -13,6 +13,8 @@ export default defineConfig(async () => ({
   test: {
     environment: "jsdom",
     globals: true,
+    // Refuses to run in the real home folder. Only Vitest loads it, not `tauri dev` or a build.
+    globalSetup: ["./scripts/home-guard.js"],
     setupFiles: ["./src/test/setup.ts"],
     css: false,
     // Node 25+ has its own localStorage global, which hides jsdom's in tests.

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::Manager;
 
+#[cfg(all(test, target_os = "macos"))]
+mod home_guard;
 mod projects;
 
 /// One Claude Code session, distilled from a single `.jsonl` file.

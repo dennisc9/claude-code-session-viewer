@@ -21,4 +21,5 @@ serde_json = "1"
 dirs = "7"
 
 [dev-dependencies]
+libc = "0.2"
 tempfile = "3"
