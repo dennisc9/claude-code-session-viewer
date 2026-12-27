@@ -1,4 +1,4 @@
-// Vitest globalSetup: stops the run before any test when HOME is the user's real home folder.
+// Stops Vitest before any test when HOME is the user's real home folder.
 // The Rust twin is src-tauri/src/home_guard.rs. Keep the variables and the message the same.
 import { statSync } from "node:fs";
 import { userInfo } from "node:os";
@@ -27,7 +27,16 @@ export function refusal(env, systemHome) {
   ].join("\n");
 }
 
-export default function setup() {
-  const reason = refusal(process.env, userInfo().homedir);
+/** Throws if the tests must not run with these variables. */
+export function stopInRealHome(env) {
+  const reason = refusal(env, userInfo().homedir);
   if (reason) throw new Error(reason);
 }
+
+// The check runs on import, not in setup(). Vitest calls setup() once per process, but retries a
+// failed import on every rerun in watch mode. Each test file imports this file as well, because
+// Vitest finds the project's config, and so its globalSetup, only when it starts in the repo root.
+stopInRealHome(process.env);
+
+/** Vitest needs a globalSetup file to export a function. */
+export default function setup() {}

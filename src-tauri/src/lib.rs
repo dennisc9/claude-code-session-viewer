@@ -452,6 +452,25 @@ mod tests {
     use serde_json::json;
     use tempfile::{NamedTempFile, TempDir};
 
+    // ---- home guard ---------------------------------------------------------
+
+    /// Lives here because deleting `mod home_guard;` would also delete the guard's own tests.
+    /// Starts this test binary again in a protected home. `--list` runs no test even if that works.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn this_test_binary_has_the_home_guard() {
+        let home = TempDir::new().unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .env("HOME", home.path())
+            .env("SESSION_VIEWER_TEST_PROTECTED_HOME", home.path())
+            .env_remove("SESSION_VIEWER_TEST_REAL_HOME")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Tests refused"));
+    }
+
     // ---- extract_text -------------------------------------------------------
 
     #[test]

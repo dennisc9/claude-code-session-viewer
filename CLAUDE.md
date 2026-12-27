@@ -25,6 +25,7 @@ Run the relevant suite(s) after any change, plus `npm run build` to typecheck. T
 - `bash scripts/with-scratch-home.sh <command>` — one suite or any other command, e.g. `npm test`, or `sh -c 'cd src-tauri && cargo test'` (from `src-tauri`, so that rustup uses the pinned toolchain).
 - `SESSION_VIEWER_TEST_REAL_HOME=1` turns the refusal off, for someone who means it. CI sets it: its runner has no user data.
 - The guard is `scripts/home-guard.js` (Vitest) and `src-tauri/src/home_guard.rs` (Rust, macOS only). The Rust one covers tests in the library crate. A new test in `main.rs` or `src-tauri/tests/` would run without it.
+- Every Vitest test file starts by importing `scripts/home-guard.js`, so it is guarded even when Vitest starts in `src/` and does not find the project config. A test fails if a file lacks the import.
 
 The suites:
 

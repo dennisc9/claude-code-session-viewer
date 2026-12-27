@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
+import { refusal, stopInRealHome } from "./home-guard.js";
+import { execFileSync, spawnSync } from "node:child_process";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { refusal } from "./home-guard.js";
 
 let real;
 let scratch;
@@ -52,33 +52,92 @@ describe("refusal", () => {
   });
 });
 
-describe("vitest run", () => {
-  // Runs one real test file, with the project's config, in a protected home.
-  function runVitest(extraEnv) {
-    const env = { ...process.env };
-    delete env.SESSION_VIEWER_TEST_REAL_HOME;
-    const { status, stdout, stderr } = spawnSync(
-      process.execPath,
-      ["node_modules/vitest/vitest.mjs", "run", "src/format.test.ts"],
-      {
-        encoding: "utf8",
-        env: { ...env, HOME: scratch, SESSION_VIEWER_TEST_PROTECTED_HOME: scratch, ...extraEnv },
-      },
-    );
-    return { status, output: stdout + stderr };
-  }
+describe("stopInRealHome", () => {
+  it("protects the home folder in the system's user record", () => {
+    // The shell looks the user up by name, so neither side of this check depends on HOME.
+    const realHome = execFileSync("/bin/sh", ["-c", 'eval "echo ~$(id -un)"'], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: scratch },
+    }).trim();
+    // Only a value passed to the check. Nothing runs in that folder.
+    expect(() => stopInRealHome({ HOME: realHome })).toThrow("Tests refused");
+    expect(() => stopInRealHome({ HOME: scratch })).not.toThrow();
+  });
+});
 
-  it("stops before any test in a protected home", () => {
-    const { status, output } = runVitest({});
+const repo = join(import.meta.dirname, "..");
+const vitestCli = join(repo, "node_modules/vitest/vitest.mjs");
+
+// Starts Vitest again in a protected home.
+function runNode(args, { cwd = repo, ...extraEnv } = {}) {
+  const env = { ...process.env };
+  delete env.SESSION_VIEWER_TEST_REAL_HOME;
+  const { status, stdout, stderr } = spawnSync(process.execPath, args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...env,
+      HOME: scratch,
+      SESSION_VIEWER_TEST_PROTECTED_HOME: scratch,
+      NO_COLOR: "1",
+      ...extraEnv,
+    },
+  });
+  return { status, output: stdout + stderr };
+}
+
+/** The "Tests" line that Vitest prints at the end of each run. */
+function testCounts(output) {
+  return [...output.matchAll(/^ +Tests +(.+)$/gm)].map((match) => match[1]);
+}
+
+describe("vitest in a protected home", () => {
+  it.each([
+    ["one file", ["src/format.test.ts"], "."],
+    ["tests filtered by name", ["-t", "renders"], "."],
+    ["started in src", ["format.test.ts"], "src"],
+    ["--root src", ["--root", "src", "format.test.ts"], "."],
+    ["started in src/components", [], "src/components"],
+  ])("runs no test: %s", (_name, args, folder) => {
+    const { status, output } = runNode([vitestCli, "run", ...args], { cwd: join(repo, folder) });
     expect(output).toContain("Tests refused: HOME is your real home folder");
-    expect(output).not.toContain("passed");
+    expect(testCounts(output)).toEqual(["no tests"]);
     expect(status).not.toBe(0);
   }, 30_000);
 
+  it("runs no test on a later run of the same process, as in watch mode", () => {
+    const script = `
+      import { createVitest } from "vitest/node";
+      const vitest = await createVitest("test", { watch: true });
+      await vitest.start(["src/format.test.ts"]);
+      await vitest.rerunFiles([process.cwd() + "/src/format.test.ts"]);
+      await vitest.close();
+      process.exit();
+    `;
+    const { output } = runNode(["--input-type=module", "-e", script]);
+    expect(output).toContain("RERUN");
+    expect(testCounts(output)).toEqual(["no tests", "no tests"]);
+    expect(output.split("RERUN")[1]).toContain("Tests refused");
+  }, 30_000);
+
   it("runs with the override", () => {
-    const { status, output } = runVitest({ SESSION_VIEWER_TEST_REAL_HOME: "1" });
+    const { status, output } = runNode([vitestCli, "run", "src/format.test.ts"], {
+      SESSION_VIEWER_TEST_REAL_HOME: "1",
+    });
     expect(output).not.toContain("Tests refused");
     expect(output).toContain("passed");
     expect(status).toBe(0);
   }, 30_000);
+});
+
+// Vitest finds the project's config only when it starts in the repo root, so each file guards itself.
+it("every test file imports the guard before anything else", () => {
+  const files = globSync("{src,scripts}/**/*.{test,spec}.*", { cwd: repo });
+  expect(files).toContain(join("scripts", basename(import.meta.filename)));
+  const unguarded = files.filter((file) => {
+    const path = relative(dirname(file), "scripts/home-guard.js");
+    const firstImport = readFileSync(join(repo, file), "utf8").match(/^import\b[^;]*;/m)?.[0];
+    return !firstImport?.endsWith(`"${path.startsWith(".") ? path : `./${path}`}";`);
+  });
+  expect(unguarded).toEqual([]);
 });

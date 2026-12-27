@@ -23,10 +23,14 @@ To use your real home anyway, set SESSION_VIEWER_TEST_REAL_HOME=1.";
 static BEFORE_MAIN: extern "C" fn() = stop_in_real_home;
 
 extern "C" fn stop_in_real_home() {
-    if is_refused(|name| std::env::var_os(name), system_home().as_deref()) {
+    if is_refused_here(|name| std::env::var_os(name)) {
         eprintln!("{REFUSED}");
         std::process::exit(1);
     }
+}
+
+fn is_refused_here(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    is_refused(var, system_home().as_deref())
 }
 
 /// The home folder in the system's user record, which ignores HOME.
@@ -126,6 +130,24 @@ mod tests {
             let vars = [("HOME", home), (ALSO_PROTECT, extra.path())];
             assert!(refused(&vars, Some(real.path())));
         }
+    }
+
+    #[test]
+    fn protects_the_home_folder_in_the_user_record() {
+        let scratch = TempDir::new().unwrap();
+        // The shell looks the user up by name, so neither side of this check depends on HOME.
+        let output = Command::new("/bin/sh")
+            .args(["-c", r#"eval "echo ~$(id -un)""#])
+            .env("HOME", scratch.path())
+            .output()
+            .unwrap();
+        let real_home = String::from_utf8(output.stdout).unwrap();
+        // Only a value passed to the check. Nothing runs in that folder.
+        let refused_in = |home: &Path| {
+            is_refused_here(|name| (name == "HOME").then(|| home.as_os_str().to_owned()))
+        };
+        assert!(refused_in(Path::new(real_home.trim_end())));
+        assert!(!refused_in(scratch.path()));
     }
 
     /// Starts this test binary again in a protected home. `--list` runs no test even if the guard fails.
