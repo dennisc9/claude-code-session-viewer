@@ -8,6 +8,7 @@ export interface Session {
   projectLabel: string;
   /** Name of the Claude worktree the session ran in, if any. */
   worktree: string | null;
+  /** The title, else the name the session was started with. */
   name: string | null;
   cwd: string | null;
   created: string | null;
