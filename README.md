@@ -86,6 +86,7 @@ The bundled `.app` and installer land in `src-tauri/target/release/bundle/`. Dou
 | ------------------- | ---------------------------------------------------------------------- |
 | `npm run app`       | **Run the full desktop app** with hot reload (use this for development). |
 | `npm run app:build` | Produce the bundled `.app` / installer.                                 |
+| `npm run test:safe` | **Run all tests**, frontend and Rust, with a scratch home folder.       |
 | `npm test`          | Run the frontend unit/component tests (Vitest).                         |
 | `npm run typecheck` | TypeScript typecheck only (no build).                                   |
 | `npm run build`     | TypeScript typecheck + Vite build of the frontend only (no Rust).       |
@@ -93,6 +94,11 @@ The bundled `.app` and installer land in `src-tauri/target/release/bundle/`. Dou
 
 `npm run app` / `npm run app:build` are aliases for `npm run tauri dev` / `npm run tauri build`
 — use whichever you prefer.
+
+`npm test` and `cargo test` refuse to run when `HOME` is your real home folder, so a test can never
+change your Claude sessions. `npm run test:safe` gives them an empty one. For a single suite, use
+`bash scripts/with-scratch-home.sh npm test`. To run in your real home anyway, set
+`SESSION_VIEWER_TEST_REAL_HOME=1`.
 
 > `npm run dev` starts the Vite dev server alone (browser at `localhost:1420`). The app's IPC
 > calls fail without the Tauri shell, so use `npm run app` for actual use.

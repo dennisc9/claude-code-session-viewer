@@ -12,6 +12,9 @@ jobs:
   test:
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      # The tests refuse to run in a real home folder. The runner's has no user data.
+      SESSION_VIEWER_TEST_REAL_HOME: "1"
     steps:
       - uses: actions/checkout@v7
         with:
