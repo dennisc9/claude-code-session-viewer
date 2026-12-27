@@ -33,7 +33,8 @@ It's a viewer/manager, not a conversation reader — see [`PLAN.md`](PLAN.md) fo
 ## Requirements
 
 - **macOS** (the app is macOS-first; the VS Code launcher and packaging target macOS).
-- **Node.js** at the version in [`.nvmrc`](.nvmrc) (`nvm install`) and npm.
+- **Node.js** at the version in [`.nvmrc`](.nvmrc) and npm. Run `nvm install` once, then
+  `nvm use` in each new shell before you build or test: older versions can fail the tests.
 - **Rust toolchain** via [rustup](https://rustup.rs/), which installs the version pinned in
   [`src-tauri/rust-toolchain.toml`](src-tauri/rust-toolchain.toml) on first use — Tauri compiles a native Rust backend.
 - Tauri's system prerequisites for macOS (Xcode Command Line Tools). See the
@@ -48,7 +49,8 @@ If `cargo` isn't on your PATH after installing rustup, run `. "$HOME/.cargo/env"
 git clone <repo-url>
 cd claude-code-session-viewer
 
-# 2. Install frontend dependencies
+# 2. Switch to the Node version in .nvmrc, then install frontend dependencies
+nvm install
 npm install
 
 # 3. Run the app (compiles the Rust backend + serves the UI, hot-reloads both)

@@ -37,3 +37,6 @@ jobs:
 
       - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: src-tauri
+
+      # Only the Tauri CLI checks that the npm and Cargo versions of Tauri match.
+      - run: npx tauri build --debug --no-bundle -- --locked

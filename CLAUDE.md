@@ -8,6 +8,8 @@ session-file contract, and the IPC command surface.
 
 ## Commands
 
+Run `nvm use` first (Node version in `.nvmrc`), before any build or test. On older Node versions the tests fail to start.
+
 - `npm run tauri dev` — run the desktop app (compiles Rust + serves Vite, hot-reloads both)
 - `npm run tauri build` — produce the bundled `.app` / installer in `src-tauri/target/release/bundle/`
 - `npm run build` — `tsc` typecheck + Vite build of the frontend only (no Rust); use this to verify the TS compiles
