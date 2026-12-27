@@ -15,7 +15,7 @@ session-file contract, and the IPC command surface.
 
 ## Tests
 
-Run the relevant suite(s) after any change, plus `npm run build` to typecheck. There is no linter.
+Run the relevant suite(s) after any change, plus `npm run build` to typecheck. There is no frontend linter; Rust uses `cargo clippy --all-targets -- -D warnings`. CI (`.github/workflows/ci.yml`) runs all of these on every PR.
 
 - `npm test` — frontend unit/component tests once (Vitest + React Testing Library, jsdom). `npm run test:watch` for watch mode.
   - Covers `src/format.ts`, `src/filter.ts` (the extracted filter/sort/search logic), the `components/`, and the `src/api.ts` IPC argument contract. Tests live next to the code as `*.test.ts(x)`; shared helpers/setup are in `src/test/`.
